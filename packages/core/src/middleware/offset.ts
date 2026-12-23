@@ -2,10 +2,12 @@ import {
   type Coords,
   evaluate,
   getAlignment,
+  getAlignmentAxis,
   getSide,
   getSideAxis,
 } from '@floating-ui/utils';
 
+import {computeCoordsFromPlacement} from '../computeCoordsFromPlacement';
 import {originSides} from '../constants';
 import type {Derivable, Middleware, MiddlewareState} from '../types';
 
@@ -88,21 +90,32 @@ export const offset = (options: OffsetOptions = 0): Middleware => ({
   name: 'offset',
   options,
   async fn(state) {
-    const {x, y, placement, middlewareData} = state;
+    const {x, y, placement, middlewareData, rects, platform, elements} = state;
     const diffCoords = await convertValueToCoords(state, options);
+    const nudge = {x: 0, y: 0};
+    const alignmentOffset = middlewareData.arrow?.alignmentOffset;
 
-    // If the placement is the same and the arrow caused an alignment offset
-    // then we don't need to change the positioning coordinates.
-    if (
-      placement === middlewareData.offset?.placement &&
-      middlewareData.arrow?.alignmentOffset
-    ) {
-      return {};
+    if (placement === middlewareData.offset?.placement && alignmentOffset) {
+      const initialCoords = computeCoordsFromPlacement(
+        rects,
+        placement,
+        await platform.isRTL?.(elements.floating),
+      );
+
+      // The reset by the arrow keeps the coordinates, so they already include
+      // both offsets.
+      if (x !== initialCoords.x || y !== initialCoords.y) {
+        return {};
+      }
+
+      // A later reset (e.g. by `size()`) computed the coordinates again, which
+      // dropped both offsets. The arrow only adds its own once.
+      nudge[getAlignmentAxis(placement)] = alignmentOffset;
     }
 
     return {
-      x: x + diffCoords.x,
-      y: y + diffCoords.y,
+      x: x + diffCoords.x + nudge.x,
+      y: y + diffCoords.y + nudge.y,
       data: {
         ...diffCoords,
         placement,
